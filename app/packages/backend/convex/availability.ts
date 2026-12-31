@@ -1,4 +1,6 @@
-import { addDaysEAT, dateKeyEAT, minutesOfDayEAT, startOfDayEAT, toEAT } from "@drink/shared";
+import {
+  addDaysEAT, dateKeyEAT, formatTime24, intervalsOverlap, minutesOfDayEAT, OVERLAP_LOOKBACK_MS, startOfDayEAT, toEAT,
+} from "@drink/shared";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requirePermission, requireStaff } from "./lib/auth";
@@ -21,8 +23,8 @@ export const list = query({
 
 /** Warnings for a proposed slot: outside hours, blocked day, and the tour location default. */
 export const checkSlot = query({
-  args: { startAt: v.number(), durationMin: v.number() },
-  handler: async (ctx, { startAt, durationMin }) => {
+  args: { startAt: v.number(), durationMin: v.number(), leadId: v.optional(v.id("leads")) },
+  handler: async (ctx, { startAt, durationMin, leadId }) => {
     await requireStaff(ctx);
     const rows = await ctx.db.query("availability").collect();
     const endAt = startAt + durationMin * 60_000;
@@ -37,6 +39,16 @@ export const checkSlot = query({
     }
     const block = rows.find((r) => r.kind === "block" && (r.from ?? 0) < endAt && startAt < (r.to ?? 0));
     if (block) warnings.push(`Blocked: ${block.note || "Off"}.`);
+    const requests = await ctx.db
+      .query("leads")
+      .withIndex("by_web_start", (q) => q.gte("web.startAt", startAt - OVERLAP_LOOKBACK_MS).lt("web.startAt", endAt))
+      .collect();
+    for (const l of requests) {
+      const open = l._id !== leadId && (l.status === "new" || l.status === "contacted");
+      if (open && intervalsOverlap({ startAt, durationMin }, l.web!)) {
+        warnings.push(`${l.name ?? "Someone"} asked for ${formatTime24(l.web!.startAt)} on the website.`);
+      }
+    }
     const tour = rows.find((r) => r.kind === "tour" && (r.from ?? 0) <= startAt && startAt < (r.to ?? 0));
     return { warnings, tourLocation: tour?.location ?? null, tourNote: tour?.note ?? null };
   },

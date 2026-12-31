@@ -68,6 +68,7 @@ export interface QueueArgs {
   recipient: "client" | "artist" | "manager";
   vars: Record<string, string>;
   sendAt?: number; // default now
+  anyHour?: boolean; // skip quiet hours: a reply to something the client did a moment ago
   bookingId?: Id<"bookings">;
   clientId?: Id<"clients">;
 }
@@ -86,7 +87,8 @@ export async function queueMessage(ctx: MutationCtx, args: QueueArgs, settingsIn
   }
   const settings = settingsIn ?? (await getSettings(ctx));
   const now = Date.now();
-  const sendAt = applyQuietHours(Math.max(args.sendAt ?? now, now), settings.quietHoursStart, settings.quietHoursEnd);
+  const wanted = Math.max(args.sendAt ?? now, now);
+  const sendAt = args.anyHour ? wanted : applyQuietHours(wanted, settings.quietHoursStart, settings.quietHoursEnd);
   const messageId = await ctx.db.insert("messages", {
     bookingId: args.bookingId,
     clientId: args.clientId,

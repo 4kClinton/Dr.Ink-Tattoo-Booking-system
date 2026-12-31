@@ -21,7 +21,7 @@ async function compress(file: File): Promise<Blob> {
   return imageCompression(file, { maxWidthOrHeight: 2048, initialQuality: 0.8, fileType: "image/jpeg", useWebWorker: true });
 }
 
-function upload(url: string, blob: Blob, onProgress: (p: number) => void): Promise<Id<"_storage">> {
+export function upload(url: string, blob: Blob, onProgress: (p: number) => void): Promise<Id<"_storage">> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);

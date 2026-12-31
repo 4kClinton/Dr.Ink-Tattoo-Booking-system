@@ -3,7 +3,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@drink/backend/api";
 import { useConvex, useQuery } from "convex/react";
 import {
-  BarChart3, Bell, CalendarDays, Home, ListChecks, LogOut, MessageSquare, MoreHorizontal, Plus, Settings, Tag, UserPlus, Users, Wallet,
+  BarChart3, Bell, CalendarDays, Home, ListChecks, LogOut, MessageSquare, MoreHorizontal, Palette, Plus, Settings, Tag, UserPlus, Users, Wallet,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -35,6 +35,7 @@ const NAV: NavItem[] = [
   { href: "/offers", label: "Offers", icon: Tag },
   { href: "/reports", label: "Reports", icon: BarChart3, permission: "reports.view" },
   { href: "/expenses", label: "Expenses", icon: Wallet, permission: "expenses.manage" },
+  { href: "/themes", label: "Theme", icon: Palette, permission: "website.manage" },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -51,6 +52,7 @@ const TITLES: [RegExp, string][] = [
   [/^\/offers/, "Offers"],
   [/^\/reports/, "Reports"],
   [/^\/expenses/, "Expenses"],
+  [/^\/themes/, "Theme"],
   [/^\/settings/, "Settings"],
 ];
 
@@ -91,10 +93,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const canReports = useCan("reports.view");
   const canExpenses = useCan("expenses.manage");
   const canEditClients = useCan("clients.edit");
+  const canWebsite = useCan("website.manage");
   const grants: Partial<Record<Permission, boolean>> = {
     "reports.view": canReports,
     "expenses.manage": canExpenses,
     "clients.edit": canEditClients,
+    "website.manage": canWebsite,
   };
   const remindersDue = useQuery(api.reminders.dueCount, {}) ?? 0;
   const nav = NAV.filter((n) => !n.permission || grants[n.permission]);
@@ -190,7 +194,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setMore(true)}
               className={cn(
                 "flex flex-1 flex-col items-center justify-center gap-1 text-caption font-medium",
-                ["/leads", "/tasks", "/reminders", "/messages", "/offers", "/reports", "/expenses", "/settings"].some((p) => path.startsWith(p)) ? "text-fg" : "text-fg-3",
+                ["/leads", "/tasks", "/reminders", "/messages", "/offers", "/reports", "/expenses", "/themes", "/settings"].some((p) => path.startsWith(p)) ? "text-fg" : "text-fg-3",
               )}
             >
               <span className="relative">

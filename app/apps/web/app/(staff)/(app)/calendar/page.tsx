@@ -5,12 +5,12 @@ import {
   startOfDayEAT, toEAT,
 } from "@drink/shared";
 import { useQuery } from "convex/react";
-import { ChevronLeft, ChevronRight, UserPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Globe, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNewBooking } from "@/components/booking/new-booking-context";
 import { SessionRow, type BookingSummary } from "@/components/booking/session-row";
-import { SessionBlock } from "@/components/calendar/blocks";
+import { SessionBlock, WebBlock, WebRow, type WebRequest } from "@/components/calendar/blocks";
 import { useCan } from "@/components/shell/viewer";
 import { Button } from "@/components/ui/button";
 import { ListSkeleton, PageTitle } from "@/components/ui/misc";
@@ -68,6 +68,7 @@ export default function CalendarPage() {
   const [entities, setEntities] = useState<Entities>("both");
   const showClients = entities !== "leads";
   const showLeads = canLeads && entities !== "clients";
+  const showWeb = entities !== "clients"; // website bookings hold a slot, so everyone sees them
 
   useEffect(() => setView(desktop ? "week" : "agenda"), [desktop]);
 
@@ -83,6 +84,7 @@ export default function CalendarPage() {
 
   const rows = useQuery(api.bookings.range, { from, to, includeCancelled: showCancelled });
   const leadRows = useQuery(api.leads.remindRange, showLeads ? { from, to } : "skip");
+  const webRows = useQuery(api.leads.webRange, showWeb ? { from, to } : "skip");
   const avail = useQuery(api.availability.list);
   const ranges: Range[] = useMemo(() => [...(avail?.blocks ?? []), ...(avail?.tours ?? [])] as Range[], [avail]);
 
@@ -131,6 +133,16 @@ export default function CalendarPage() {
     }
     return m;
   }, [leadRows, showLeads]);
+
+  const webByDay = useMemo(() => {
+    const m = new Map<string, WebRequest[]>();
+    if (!showWeb) return m;
+    for (const r of webRows ?? []) {
+      const k = dateKeyEAT(r.startAt);
+      m.set(k, [...(m.get(k) ?? []), r]);
+    }
+    return m;
+  }, [webRows, showWeb]);
 
   const rangeFor = useCallback(
     (dayStart: number) => ranges.find((r) => (r.from ?? 0) <= dayStart && dayStart < (r.to ?? 0)),
@@ -210,18 +222,25 @@ export default function CalendarPage() {
         </div>
       </div>
 
-      {!desktop && <DateStrip anchor={anchor} onPick={setAnchor} marked={byDay} leadMarked={leadsByDay} />}
+      {!desktop && <DateStrip anchor={anchor} onPick={setAnchor} marked={byDay} leadMarked={leadsByDay} webMarked={webByDay} />}
+
+      {webByDay.size > 0 && (
+        <p className="mb-3 flex items-center gap-1.5 text-caption font-medium text-web">
+          <Globe className="size-3.5" aria-hidden /> Blue = booked on the website, waiting for you to confirm
+        </p>
+      )}
 
       {rows === undefined ? (
         <ListSkeleton rows={5} />
       ) : view === "agenda" ? (
-        <Agenda from={from} days={14} byDay={byDay} leadsByDay={leadsByDay} rangeFor={rangeFor} onEmpty={canBook ? (d) => openNewBooking({ startAt: d + 10 * 3600_000 }) : undefined} />
+        <Agenda from={from} days={14} byDay={byDay} leadsByDay={leadsByDay} webByDay={webByDay} rangeFor={rangeFor} onEmpty={canBook ? (d) => openNewBooking({ startAt: d + 10 * 3600_000 }) : undefined} />
       ) : view === "month" ? (
         <MonthView
           from={from}
           anchor={anchor}
           byDay={byDay}
           leadsByDay={leadsByDay}
+          webByDay={webByDay}
           rangeFor={rangeFor}
           onPick={(d) => {
             setAnchor(d);
@@ -233,6 +252,7 @@ export default function CalendarPage() {
           days={view === "day" ? [anchor] : Array.from({ length: 7 }, (_, i) => addDaysEAT(from, i))}
           byDay={byDay}
           leadsByDay={leadsByDay}
+          webByDay={webByDay}
           now={now}
           rangeFor={rangeFor}
           onSlot={(startAt) => openNewBooking({ startAt })}
@@ -247,11 +267,13 @@ function DateStrip({
   onPick,
   marked,
   leadMarked,
+  webMarked,
 }: {
   anchor: number;
   onPick: (d: number) => void;
   marked: Map<string, BookingSummary[]>;
   leadMarked: Map<string, LeadEntry[]>;
+  webMarked: Map<string, WebRequest[]>;
 }) {
   const start = mondayOf(anchor);
   const todayKey = dateKeyEAT(Date.now());
@@ -262,6 +284,7 @@ function DateStrip({
         const sel = key === dateKeyEAT(anchor);
         const hasBooking = !!marked.get(key)?.length;
         const hasLead = !!leadMarked.get(key)?.length;
+        const hasWeb = !!webMarked.get(key)?.length;
         return (
           <button
             key={key}
@@ -276,6 +299,7 @@ function DateStrip({
             <span className="flex h-1 items-center gap-0.5" aria-hidden>
               {hasBooking && <span className={cn("size-1 rounded-full", sel ? "bg-bg" : "bg-fg-2")} />}
               {hasLead && <span className={cn("size-1 rounded-full", sel ? "bg-bg/70" : "bg-accent")} />}
+              {hasWeb && <span className={cn("size-1 rounded-full", sel ? "bg-bg/70" : "bg-web")} />}
             </span>
           </button>
         );
@@ -310,6 +334,7 @@ function Agenda({
   days,
   byDay,
   leadsByDay,
+  webByDay,
   rangeFor,
   onEmpty,
 }: {
@@ -317,6 +342,7 @@ function Agenda({
   days: number;
   byDay: Map<string, BookingSummary[]>;
   leadsByDay: Map<string, LeadEntry[]>;
+  webByDay: Map<string, WebRequest[]>;
   rangeFor: (d: number) => Range | undefined;
   onEmpty?: (d: number) => void;
 }) {
@@ -327,6 +353,7 @@ function Agenda({
         const key = dateKeyEAT(d);
         const items = [...(byDay.get(key) ?? [])].sort((a, b) => a.startAt - b.startAt);
         const leads = leadsByDay.get(key) ?? [];
+        const web = webByDay.get(key) ?? [];
         const r = rangeFor(d);
         return (
           <li key={key}>
@@ -352,6 +379,9 @@ function Agenda({
                 ))}
               </ul>
             )}
+            {web.map((w) => (
+              <WebRow key={w._id} r={w} />
+            ))}
             {leads.length > 0 && (
               <ul className="flex flex-col divide-y divide-line">
                 {leads.map((l) => (
@@ -361,7 +391,7 @@ function Agenda({
                 ))}
               </ul>
             )}
-            {items.length === 0 && leads.length === 0 && !r && onEmpty && (
+            {items.length === 0 && leads.length === 0 && web.length === 0 && !r && onEmpty && (
               <button
                 onClick={() => onEmpty(d)}
                 className="w-full rounded-md border border-dashed border-line px-3 py-3 text-left text-label text-fg-3 hover:bg-hover"
@@ -380,6 +410,7 @@ function TimeGrid({
   days,
   byDay,
   leadsByDay,
+  webByDay,
   now,
   rangeFor,
   onSlot,
@@ -387,6 +418,7 @@ function TimeGrid({
   days: number[];
   byDay: Map<string, BookingSummary[]>;
   leadsByDay: Map<string, LeadEntry[]>;
+  webByDay: Map<string, WebRequest[]>;
   now: number;
   rangeFor: (d: number) => Range | undefined;
   onSlot: (startAt: number) => void;
@@ -467,6 +499,17 @@ function TimeGrid({
                   </div>
                 );
               })}
+              {(webByDay.get(key) ?? []).map((w) => {
+                const top = ((minutesOfDayEAT(w.startAt) - HOUR_START * 60) / 60) * HOUR_PX;
+                const height = Math.max(24, (w.durationMin / 60) * HOUR_PX - 2);
+                // Booked over by hand? Sit to the right so both stay readable.
+                const clash = items.some((s) => s.status !== "cancelled" && s.startAt < w.endAt && w.startAt < s.endAt);
+                return (
+                  <div key={w._id} className={cn("absolute right-1", clash ? "left-1/2 z-[1]" : "left-1")} style={{ top: Math.max(0, top), height }}>
+                    <WebBlock r={w} compact={height < 40} />
+                  </div>
+                );
+              })}
               {key === todayKey && nowMin >= HOUR_START * 60 && nowMin <= HOUR_END * 60 && (
                 <div
                   className="pointer-events-none absolute inset-x-0 z-10"
@@ -491,6 +534,7 @@ function MonthView({
   anchor,
   byDay,
   leadsByDay,
+  webByDay,
   rangeFor,
   onPick,
 }: {
@@ -498,6 +542,7 @@ function MonthView({
   anchor: number;
   byDay: Map<string, BookingSummary[]>;
   leadsByDay: Map<string, LeadEntry[]>;
+  webByDay: Map<string, WebRequest[]>;
   rangeFor: (d: number) => Range | undefined;
   onPick: (d: number) => void;
 }) {
@@ -514,6 +559,7 @@ function MonthView({
         const key = dateKeyEAT(d);
         const items = [...(byDay.get(key) ?? [])].sort((a, b) => a.startAt - b.startAt);
         const leads = leadsByDay.get(key) ?? [];
+        const web = webByDay.get(key) ?? [];
         const inMonth = toEAT(d).month === month;
         const r = rangeFor(d);
         return (
@@ -531,10 +577,13 @@ function MonthView({
             </span>
             {r && <span className="truncate text-caption text-fg-2">{rangeLabel(r)}</span>}
             {/* On phones the 7-col grid is too narrow for text — show dots; full labels from sm up. */}
-            {(items.length > 0 || leads.length > 0) && (
+            {(items.length > 0 || leads.length > 0 || web.length > 0) && (
               <span className="flex flex-wrap gap-0.5 sm:hidden" aria-hidden>
                 {items.slice(0, 4).map((s) => (
                   <span key={s._id} className={cn("size-1.5 rounded-full", s.status === "cancelled" ? "bg-fg-3" : "bg-fg-2")} />
+                ))}
+                {web.slice(0, 3).map((w) => (
+                  <span key={w._id} className="size-1.5 rounded-full bg-web" />
                 ))}
                 {leads.slice(0, 2).map((l) => (
                   <span key={l._id} className="size-1.5 rounded-full bg-accent" />
@@ -551,6 +600,13 @@ function MonthView({
                 </span>
               ))}
               {items.length > 3 && <span className="text-caption text-fg-3">+{items.length - 3} more</span>}
+              {web.slice(0, 3).map((w) => (
+                <span key={w._id} className="flex items-center gap-1 truncate rounded-sm bg-web-subtle px-1 text-caption font-medium text-web">
+                  <Globe className="size-3 shrink-0" aria-label="Website booking" />
+                  <span className="truncate">{formatTime24(w.startAt)} {w.name}</span>
+                </span>
+              ))}
+              {web.length > 3 && <span className="text-caption text-web">+{web.length - 3} website</span>}
               {leads.slice(0, 2).map((l) => (
                 <span
                   key={l._id}

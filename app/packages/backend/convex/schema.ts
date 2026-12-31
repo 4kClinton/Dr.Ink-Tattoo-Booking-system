@@ -6,7 +6,7 @@ import { v } from "convex/values";
  * TRD §3. Money = integer KES. Timestamps = epoch ms UTC, rendered in EAT.
  * Additions beyond the TRD are marked "+".
  */
-export const locationV = v.union(v.literal("nairobi"), v.literal("kericho"), v.literal("other"));
+export const locationV = v.union(v.literal("nairobi"), v.literal("kericho"), v.literal("watamu"), v.literal("other"));
 export const statusV = v.union(
   v.literal("confirmed"),
   v.literal("completed"),
@@ -16,6 +16,40 @@ export const statusV = v.union(
 export const roleV = v.union(v.literal("artist"), v.literal("manager"));
 export const methodV = v.union(v.literal("mpesa"), v.literal("cash"));
 export const colourV = v.union(v.literal("black_grey"), v.literal("colour"));
+
+export const galleryLayoutV = v.union(v.literal("masonry"), v.literal("grid"), v.literal("reel"));
+
+export const siteMediaV = v.object({
+  kind: v.union(v.literal("image"), v.literal("video")),
+  file: v.id("_storage"),
+  thumb: v.optional(v.id("_storage")),
+  width: v.number(),
+  height: v.number(),
+});
+export const siteStyleFields = {
+  name: v.string(),
+  shortName: v.string(),
+  body: v.string(),
+  facts: v.array(v.object({ label: v.string(), value: v.string() })),
+  art: v.string(),
+  visible: v.boolean(),
+};
+
+export const priceTierFields = {
+  name: v.string(),
+  badge: v.string(),
+  minKes: v.number(),
+  maxKes: v.optional(v.number()),
+  priceNote: v.string(),
+  size: v.string(),
+  session: v.string(),
+  durationMin: v.number(),
+  goodFor: v.string(),
+  hint: v.string(),
+  art: v.string(),
+  featured: v.boolean(),
+  visible: v.boolean(),
+};
 
 export default defineSchema({
   ...authTables,
@@ -143,10 +177,34 @@ export default defineSchema({
     followUpTaskId: v.optional(v.id("tasks")),
     // + reference images they sent (tattoo ideas, placement photos, screenshots)
     images: v.optional(v.array(v.id("_storage"))),
+    // + booked on the landing page: the slot they asked for. Shown in blue on the calendar, and
+    // holds that slot on the website, while the lead is open (new / contacted).
+    web: v.optional(
+      v.object({
+        startAt: v.number(),
+        durationMin: v.number(),
+        location: locationV,
+        venue: v.union(v.literal("studio"), v.literal("house_call")),
+        placement: v.string(),
+        sizeKey: v.string(), // a PriceTier key
+        size: v.string(), // as shown to the visitor, e.g. "Small, 5–10 cm"
+        style: v.optional(v.string()),
+        idea: v.optional(v.string()),
+        pieceId: v.optional(v.id("galleryItems")), // "Book something like this"
+        pieceTitle: v.optional(v.string()),
+        estimate: v.optional(v.string()), // the price range they saw
+      }),
+    ),
+    // + set when the lead went a month without converting; unset = still in the pipeline
+    archivedAt: v.optional(v.number()),
+    // + when it was last brought back from the archive, which restarts its month
+    restoredAt: v.optional(v.number()),
     createdBy: v.id("staff"),
   })
-    .index("by_status", ["status"])
+    .index("by_status_archived", ["status", "archivedAt"])
+    .index("by_archived", ["archivedAt"])
     .index("by_phone", ["phone"])
+    .index("by_web_start", ["web.startAt"])
     .index("by_remind_at", ["remindAt"])
     .searchIndex("search_name", { searchField: "name", filterFields: ["status"] }),
 
@@ -184,6 +242,58 @@ export default defineSchema({
     image: v.optional(v.id("_storage")),
     createdBy: v.id("staff"),
   }).index("by_active", ["active"]),
+
+  // + landing page gallery (Theme → Work). Small, capped tables: read whole and sorted by `order`.
+  galleryCategories: defineTable({
+    name: v.string(),
+    slug: v.string(),
+    layout: galleryLayoutV,
+    order: v.number(),
+    visible: v.boolean(),
+  })
+    .index("by_order", ["order"])
+    .index("by_slug", ["slug"]),
+
+  galleryItems: defineTable({
+    kind: v.union(v.literal("image"), v.literal("video")),
+    file: v.id("_storage"),
+    thumb: v.optional(v.id("_storage")), // small JPEG for the feed; a video's poster frame
+    width: v.number(),
+    height: v.number(),
+    title: v.optional(v.string()),
+    placement: v.optional(v.string()),
+    size: v.optional(v.string()),
+    sessionTime: v.optional(v.string()),
+    categoryIds: v.array(v.id("galleryCategories")),
+    order: v.number(), // one studio-wide order; a category shows its own items in this order
+    visible: v.boolean(),
+    createdBy: v.id("staff"),
+  }).index("by_order", ["order"]),
+
+  // + "Recent work" on the landing page's home page. At most one row; none means RECENT_WORK_TEMPLATE.
+  siteRecent: defineTable({
+    eyebrow: v.string(),
+    title: v.string(),
+    keys: v.array(v.string()), // in order: a galleryItems id, or the name of an original line drawing
+  }),
+
+  // + landing page Styles page. At most one row; none means the original page (STYLES_PAGE_TEMPLATE).
+  siteStyles: defineTable({
+    eyebrow: v.string(),
+    title: v.string(),
+    lead: v.string(),
+    styles: v.array(v.object({ ...siteStyleFields, key: v.string(), media: v.optional(siteMediaV) })),
+  }),
+
+  // + landing page Pricing. At most one row; none means the original page (PRICING_TEMPLATE).
+  sitePricing: defineTable({
+    visible: v.boolean(), // false removes every price from the landing page
+    eyebrow: v.string(),
+    title: v.string(),
+    lead: v.string(),
+    note: v.string(),
+    tiers: v.array(v.object({ ...priceTierFields, key: v.string() })),
+  }),
 
   bookings: defineTable({
     artistId: v.id("staff"),

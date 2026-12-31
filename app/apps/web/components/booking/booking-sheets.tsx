@@ -2,7 +2,7 @@
 import { api } from "@drink/backend/api";
 import type { Doc, Id } from "@drink/backend/dataModel";
 import {
-  dateKeyEAT, DURATION_CHIPS_MIN, formatDuration, formatKes, formatTime24, fromDateKey, LOCATION_LABEL,
+  dateKeyEAT, DURATION_CHIPS_MIN, formatDuration, formatKes, formatTime24, fromDateKey, LOCATION_LABEL, LOCATIONS,
   minutesOfDayEAT, type Location,
 } from "@drink/shared";
 import { useMutation, useQuery } from "convex/react";
@@ -227,7 +227,7 @@ export function RescheduleSheet({
           label="Location"
           value={location}
           onChange={setLocation}
-          options={(["nairobi", "kericho", "other"] as const).map((l) => ({ value: l, label: LOCATION_LABEL[l] }))}
+          options={LOCATIONS.map((l) => ({ value: l, label: LOCATION_LABEL[l] }))}
         />
         {!!overlaps?.length && (
           <div className="flex items-start gap-3 rounded-md bg-warning-subtle p-4 text-label text-warning" role="alert">

@@ -1,8 +1,9 @@
 "use client";
 import { api } from "@drink/backend/api";
-import { addDaysEAT, formatDateShort, formatKes, LEAD_STATUS_LABEL, SOURCES, startOfDayEAT, waLink, type LeadStatus } from "@drink/shared";
+import { addDaysEAT, formatDateShort, formatKes, formatTime24, LEAD_ARCHIVE_DAYS, LEAD_STATUS_LABEL, SOURCES, startOfDayEAT, waLink, type LeadStatus } from "@drink/shared";
 import { usePaginatedQuery, useQuery } from "convex/react";
-import { AtSign, CalendarClock, Music2, Phone, Plus, Search, Send } from "lucide-react";
+import { Archive, AtSign, CalendarClock, Music2, Phone, Plus, Search, Send } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { LeadSheet, type LeadRow } from "@/components/leads/lead-sheet";
 import { AddLeadSheet } from "@/components/leads/add-lead-sheet";
@@ -48,6 +49,7 @@ interface Row extends LeadRow {
   createdAt: number;
   phoneDisplay: string | null;
   lastContactedAt: number | null;
+  web: { startAt: number } | null;
 }
 
 function LeadCard({ l, i, onOpen }: { l: Row; i: number; onOpen: () => void }) {
@@ -55,7 +57,7 @@ function LeadCard({ l, i, onOpen }: { l: Row; i: number; onOpen: () => void }) {
   const sub = l.name && l.phoneDisplay ? l.phoneDisplay : null;
   const handles = [l.instagram ? `@${l.instagram}` : null, l.tiktok ? `TT @${l.tiktok}` : null].filter(Boolean).join(" · ");
   // A promise to book is "due" once that day has started (today or earlier) and isn't yet converted.
-  const remindDue = l.remindAt != null && l.status !== "converted" && l.remindAt < addDaysEAT(startOfDayEAT(Date.now()), 1);
+  const remindDue = l.remindAt != null && l.archivedAt == null && l.status !== "converted" && l.remindAt < addDaysEAT(startOfDayEAT(Date.now()), 1);
   return (
     <button
       type="button"
@@ -76,6 +78,19 @@ function LeadCard({ l, i, onOpen }: { l: Row; i: number; onOpen: () => void }) {
           {formatDateShort(l.createdAt)}
         </p>
       </div>
+
+      {l.archivedAt != null && (
+        <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-hover px-2.5 py-1 text-caption font-medium text-fg-2">
+          <Archive className="size-3.5" aria-hidden /> Archived {formatDateShort(l.archivedAt)}
+        </span>
+      )}
+
+      {l.web && l.archivedAt == null && l.status !== "converted" && l.status !== "lost" && (
+        <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-web-subtle px-2.5 py-1 text-caption font-medium text-web tabular">
+          <CalendarClock className="size-3.5" aria-hidden />
+          Wants {formatDateShort(l.web.startAt)}, {formatTime24(l.web.startAt)}
+        </span>
+      )}
 
       {(l.price != null || l.remindAt != null) && (
         <div className="flex flex-wrap gap-1.5">
@@ -152,9 +167,11 @@ const FILTERS = [
   { value: "contacted", label: "Contacted" },
   { value: "converted", label: "Converted" },
   { value: "lost", label: "Lost" },
+  { value: "archived", label: "Archive" },
 ] as const;
 
 export default function LeadsPage() {
+  const router = useRouter();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["value"]>("all");
   const [active, setActive] = useState<Row | null>(null);
@@ -167,13 +184,14 @@ export default function LeadsPage() {
   const counts = useQuery(api.leads.counts, {});
   const results = useQuery(api.leads.search, searching ? { q: dq } : "skip");
   const listArgs = useMemo(
-    () => (searching ? "skip" : filter === "all" ? {} : { status: filter }),
+    () => (searching ? "skip" : filter === "all" ? {} : filter === "archived" ? { archived: true } : { status: filter }),
     [searching, filter],
   );
   const { results: all, status, loadMore } = usePaginatedQuery(api.leads.list, listArgs, { initialNumItems: 30 });
   const rows = (searching ? results : status === "LoadingFirstPage" ? undefined : all) as Row[] | undefined;
 
   function openLead(l: Row) {
+    if (l.web) return router.push(`/leads/${l._id}`); // confirm or decline there
     setActive(l);
     setSheetKey((k) => k + 1);
     setSheetOpen(true);
@@ -229,11 +247,18 @@ export default function LeadsPage() {
       <AddLeadSheet open={addOpen} onOpenChange={setAddOpen} />
 
       <div className="mt-2">
+        {!searching && filter === "archived" && (
+          <p className="mb-3 text-label text-fg-2">
+            Leads move here when they haven&apos;t converted after {LEAD_ARCHIVE_DAYS} days. Open one to restore it.
+          </p>
+        )}
         {rows === undefined ? (
           <ListSkeleton rows={4} />
         ) : rows.length === 0 ? (
           searching ? (
             <Empty text={`No lead matches “${dq}”.`} />
+          ) : filter === "archived" ? (
+            <Empty text="Nothing in the archive." />
           ) : (
             <Empty text="No leads yet." action={<Button onClick={() => setAddOpen(true)}><Plus className="size-4" /> Add lead</Button>} />
           )

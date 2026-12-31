@@ -44,6 +44,7 @@ export const create = mutation({
   args: {
     clientId: v.optional(v.id("clients")),
     client: v.optional(clientArgV),
+    leadId: v.optional(v.id("leads")), // + the website request this booking confirms
     tattoo: tattooArgV,
     startAt: v.number(),
     durationMin: v.number(),
@@ -213,6 +214,16 @@ export const create = mutation({
 
     const consentToken = await createToken(ctx, "consent", bookingId, args.startAt + DAY_MS);
     await createToken(ctx, "terms", bookingId, Date.now() + 365 * DAY_MS);
+
+    // + confirming a website request: the lead is done, and its photos move to the client record
+    const lead = args.leadId ? await ctx.db.get(args.leadId) : null;
+    if (lead && !lead.convertedClientId) {
+      await ctx.db.patch(lead._id, { status: "converted", convertedClientId: client._id, archivedAt: undefined });
+      if (lead.images?.length) {
+        await ctx.db.patch(client._id, { images: [...new Set([...(client.images ?? []), ...lead.images])] });
+      }
+      await audit(ctx, staff._id, "leads", lead._id, "converted", { clientId: client._id, bookingId });
+    }
 
     // 9. messages (M-1 now, M-4 day before)
     await scheduleCreatedMessages(ctx, bookingId, consentToken);

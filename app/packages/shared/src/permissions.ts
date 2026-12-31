@@ -90,6 +90,13 @@ export const PERMISSIONS = [
     group: "Studio",
     default: false,
   },
+  {
+    key: "website.manage",
+    label: "Manage the landing page",
+    description: "Edit the public website: photos, videos, styles and pricing.",
+    group: "Studio",
+    default: false,
+  },
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number]["key"];

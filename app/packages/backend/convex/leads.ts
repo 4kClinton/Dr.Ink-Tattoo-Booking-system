@@ -1,15 +1,19 @@
 import {
   clientInputSchema,
+  DAY_MS,
+  endOf,
   firstIssue,
   formatPhone,
+  LEAD_ARCHIVE_DAYS,
   leadInputSchema,
   LEAD_STATUSES,
   normalizePhone,
+  startOfDayEAT,
 } from "@drink/shared";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { requirePermission, requireStaff } from "./lib/auth";
 import { audit } from "./lib/audit";
 import { fail } from "./lib/errors";
@@ -33,13 +37,23 @@ function leadLabel(l: { name?: string; phone?: string; instagram?: string; tikto
   return l.name || l.phone || (l.instagram ? `@${l.instagram}` : l.tiktok ? `@${l.tiktok}` : "lead");
 }
 
+/** Still has something coming up: a promised date, a follow-up or a requested website slot. */
+function hasUpcomingDate(l: Pick<Doc<"leads">, "remindAt" | "followUpAt" | "web">) {
+  return Math.max(l.remindAt ?? 0, l.followUpAt ?? 0, l.web?.startAt ?? 0) >= startOfDayEAT(Date.now());
+}
+
+/** Patch that takes a lead out of the archive and restarts its month. */
+const unarchive = () => ({ archivedAt: undefined, restoredAt: Date.now() });
+
 async function row(ctx: QueryCtx, l: Doc<"leads">) {
   const images = (
     await Promise.all((l.images ?? []).map(async (id) => ({ id, url: await ctx.storage.getUrl(id) })))
   ).filter((x): x is { id: Id<"_storage">; url: string } => x.url !== null);
   const linkedClient = l.clientId ? await ctx.db.get(l.clientId) : null;
+  const piece = l.web?.pieceId ? await ctx.db.get(l.web.pieceId) : null;
   return {
     clientId: l.clientId ?? null,
+    web: l.web ? { ...l.web, endAt: endOf(l.web), pieceUrl: piece ? await ctx.storage.getUrl(piece.thumb ?? piece.file) : null } : null,
     client: linkedClient ? { _id: linkedClient._id, fullName: linkedClient.fullName, phone: linkedClient.phone } : null,
     _id: l._id,
     createdAt: l._creationTime,
@@ -51,6 +65,7 @@ async function row(ctx: QueryCtx, l: Doc<"leads">) {
     source: l.source ?? null,
     note: l.note ?? null,
     status: l.status,
+    archivedAt: l.archivedAt ?? null,
     convertedClientId: l.convertedClientId ?? null,
     lastContactedAt: l.lastContactedAt ?? null,
     remindAt: l.remindAt ?? null,
@@ -61,18 +76,18 @@ async function row(ctx: QueryCtx, l: Doc<"leads">) {
   };
 }
 
-/** Pipeline list, newest first. `status: "all"` (or omitted) returns every open lead. */
+/** Pipeline list, newest first, without archived leads. `archived` lists only those, latest archived first. */
 export const list = query({
-  args: { paginationOpts: paginationOptsValidator, status: v.optional(statusV) },
-  handler: async (ctx, { paginationOpts, status }) => {
+  args: { paginationOpts: paginationOptsValidator, status: v.optional(statusV), archived: v.optional(v.boolean()) },
+  handler: async (ctx, { paginationOpts, status, archived }) => {
     await requireStaff(ctx);
-    const page = status
-      ? await ctx.db
-          .query("leads")
-          .withIndex("by_status", (q) => q.eq("status", status))
-          .order("desc")
-          .paginate(paginationOpts)
-      : await ctx.db.query("leads").order("desc").paginate(paginationOpts);
+    const leads = ctx.db.query("leads");
+    const rows = archived
+      ? leads.withIndex("by_archived", (q) => q.gt("archivedAt", 0))
+      : status
+        ? leads.withIndex("by_status_archived", (q) => q.eq("status", status).eq("archivedAt", undefined))
+        : leads.withIndex("by_archived", (q) => q.eq("archivedAt", undefined));
+    const page = await rows.order("desc").paginate(paginationOpts);
     return { ...page, page: await Promise.all(page.page.map((l) => row(ctx, l))) };
   },
 });
@@ -128,6 +143,30 @@ export const remindRange = query({
   },
 });
 
+/** Open booking requests from the landing page in [from, to), for the calendar's blue blocks. */
+export const webRange = query({
+  args: { from: v.number(), to: v.number() },
+  handler: async (ctx, { from, to }) => {
+    await requireStaff(ctx);
+    const rows = await ctx.db
+      .query("leads")
+      .withIndex("by_web_start", (q) => q.gte("web.startAt", from).lt("web.startAt", to))
+      .collect();
+    return rows
+      .filter((l) => l.status === "new" || l.status === "contacted")
+      .map((l) => ({
+        _id: l._id,
+        name: l.name ?? l.phone ?? "Website booking",
+        startAt: l.web!.startAt,
+        endAt: endOf(l.web!),
+        durationMin: l.web!.durationMin,
+        location: l.web!.location,
+        venue: l.web!.venue,
+        summary: [l.web!.pieceTitle, l.web!.size, l.web!.placement].filter(Boolean).join(" · "),
+      }));
+  },
+});
+
 /** One lead, in full, for the lead profile page. Null if it doesn't exist. */
 export const get = query({
   args: { leadId: v.id("leads") },
@@ -138,14 +177,16 @@ export const get = query({
   },
 });
 
-/** Counts per status for the filter chips. */
+/** Counts for the filter chips. Archived leads count only towards `archived`. */
 export const counts = query({
   args: {},
   handler: async (ctx) => {
     await requireStaff(ctx);
     const all = await ctx.db.query("leads").collect();
-    const by: Record<string, number> = { all: all.length, new: 0, contacted: 0, converted: 0, lost: 0 };
-    for (const l of all) by[l.status] = (by[l.status] ?? 0) + 1;
+    const by: Record<string, number> = { all: 0, new: 0, contacted: 0, converted: 0, lost: 0, archived: 0 };
+    for (const l of all) {
+      for (const k of l.archivedAt ? ["archived"] : ["all", l.status]) by[k] = (by[k] ?? 0) + 1;
+    }
     return by;
   },
 });
@@ -247,6 +288,8 @@ export const update = mutation({
       ...(images !== undefined ? { images } : {}),
       ...(clientId !== undefined ? { clientId: clientId ?? undefined } : {}),
       followUpTaskId,
+      // Giving an archived lead a new date means it's live again.
+      ...(l.archivedAt && hasUpcomingDate({ ...parsed.data, web: l.web }) ? unarchive() : {}),
     });
     await audit(ctx, staff._id, "leads", leadId, "updated", patch);
   },
@@ -261,6 +304,8 @@ export const setStatus = mutation({
     await ctx.db.patch(leadId, {
       status,
       ...(status === "contacted" ? { lastContactedAt: Date.now() } : {}),
+      // Working an archived lead again brings it back; a converted one never belongs in the archive.
+      ...(l.archivedAt && status !== "lost" ? unarchive() : {}),
     });
     await audit(ctx, staff._id, "leads", leadId, "status", { status });
   },
@@ -291,7 +336,7 @@ export const convert = mutation({
         const merged = [...(existing.images ?? []), ...leadImages.filter((id) => !have.has(id))];
         await ctx.db.patch(clientId, { images: merged });
       }
-      await ctx.db.patch(leadId, { status: "converted", convertedClientId: clientId });
+      await ctx.db.patch(leadId, { status: "converted", convertedClientId: clientId, archivedAt: undefined });
       if (l.followUpTaskId) {
         const task = await ctx.db.get(l.followUpTaskId);
         if (task && !task.clientIds.includes(clientId)) {
@@ -332,7 +377,7 @@ export const convert = mutation({
         sessionCount: 0,
       });
     }
-    await ctx.db.patch(leadId, { status: "converted", convertedClientId: clientId });
+    await ctx.db.patch(leadId, { status: "converted", convertedClientId: clientId, archivedAt: undefined });
     // Point any open follow-up task at the new client so it shows up on their record.
     if (l.followUpTaskId) {
       const task = await ctx.db.get(l.followUpTaskId);
@@ -342,6 +387,44 @@ export const convert = mutation({
     }
     await audit(ctx, staff._id, "leads", leadId, "converted", { clientId, existing: !!clash });
     return clientId;
+  },
+});
+
+/** Bring a lead back from the archive. It gets a fresh month before it can be archived again. */
+export const restore = mutation({
+  args: { leadId: v.id("leads") },
+  handler: async (ctx, { leadId }) => {
+    const staff = await requirePermission(ctx, "clients.edit");
+    const l = await ctx.db.get(leadId);
+    if (!l) fail("NOT_FOUND", "Lead not found.");
+    if (!l.archivedAt) return;
+    await ctx.db.patch(leadId, unarchive());
+    await audit(ctx, staff._id, "leads", leadId, "restored");
+  },
+});
+
+/**
+ * Daily cron: archive leads that haven't converted within LEAD_ARCHIVE_DAYS of being added (or
+ * restored). Leads with a date still to come stay put until it passes.
+ */
+export const archiveStale = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const cutoff = now - LEAD_ARCHIVE_DAYS * DAY_MS;
+    for (const status of LEAD_STATUSES) {
+      if (status === "converted") continue;
+      const old = await ctx.db
+        .query("leads")
+        .withIndex("by_status_archived", (q) =>
+          q.eq("status", status).eq("archivedAt", undefined).lt("_creationTime", cutoff),
+        )
+        .collect();
+      for (const l of old) {
+        if ((l.restoredAt ?? 0) >= cutoff || hasUpcomingDate(l)) continue;
+        await ctx.db.patch(l._id, { archivedAt: now });
+      }
+    }
   },
 });
 

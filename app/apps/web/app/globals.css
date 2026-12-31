@@ -22,6 +22,8 @@
   --color-success-subtle: var(--success-subtle);
   --color-warning: var(--warning);
   --color-warning-subtle: var(--warning-subtle);
+  --color-web: var(--web);
+  --color-web-subtle: var(--web-subtle);
   --color-logo: var(--logo-tile);
 
   --font-sans: var(--font-dm-sans), system-ui, sans-serif;

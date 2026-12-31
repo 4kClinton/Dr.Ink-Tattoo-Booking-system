@@ -3,9 +3,10 @@ import { api } from "@drink/backend/api";
 import type { Id } from "@drink/backend/dataModel";
 import {
   BOOKING_EXTRAS, BOOKING_VENUES, BOOKING_VENUE_LABEL, clientInputSchema, COLOUR_LABEL, computeDepositRequired, dateKeyEAT, DURATION_CHIPS_MIN, firstName,
-  formatDateShort, formatDuration, formatEAT, formatKes, formatTime24, fromDateKey, LOCATION_LABEL, MAX_TATTOOS_PER_BOOKING,
+  formatDateShort, formatDuration, formatEAT, formatKes, formatTime24, fromDateKey, LOCATION_LABEL, LOCATIONS, MAX_TATTOOS_PER_BOOKING,
   minutesOfDayEAT, PLACEMENT_CHIPS, reminderTime, applyQuietHours, SIZES, SOURCES, STYLE_CHIPS, tattooInputSchema,
   type BookingExtra, type BookingVenue, type Colour, type Location, type Size,
+  addDaysEAT, startOfDayEAT,
 } from "@drink/shared";
 import { useMutation, useQuery } from "convex/react";
 import { AlertCircle, AlertTriangle, ArrowLeft, Check, ChevronDown, Flag, MessageSquare, Search, UserPlus } from "lucide-react";
@@ -62,7 +63,9 @@ export function NewBookingSheet({
   // Step 1 — client
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<PickedClient | null>(null);
-  const [newClient, setNewClient] = useState<{ fullName: string; phone: string; instagram: string; dateOfBirth: string } | null>(null);
+  const [newClient, setNewClient] = useState<{ fullName: string; phone: string; instagram: string; dateOfBirth: string } | null>(
+    prefill?.newClient ? { ...prefill.newClient, dateOfBirth: "" } : null,
+  );
   const prefillClient = useQuery(api.clients.get, prefill?.clientId ? { clientId: prefill.clientId as Id<"clients"> } : "skip");
   useEffect(() => {
     if (prefillClient && !picked) {
@@ -73,9 +76,9 @@ export function NewBookingSheet({
 
   // Step 2 — tattoo
   const [description, setDescription] = useState(prefill?.description ?? "");
-  const [placement, setPlacement] = useState("");
-  const [sizes, setSizes] = useState<Size[]>([]);
-  const [style, setStyle] = useState("");
+  const [placement, setPlacement] = useState(prefill?.placement ?? "");
+  const [sizes, setSizes] = useState<Size[]>(prefill?.size ? [prefill.size] : []);
+  const [style, setStyle] = useState(prefill?.style ?? "");
   const [colour, setColour] = useState<Colour>("black_grey");
   const [tattooCount, setTattooCount] = useState(1);
   const [extras, setExtras] = useState<BookingExtra[]>((prefill?.extras ?? []) as BookingExtra[]);
@@ -85,17 +88,19 @@ export function NewBookingSheet({
   // Step 3 — schedule & price
   const [dateKey, setDateKey] = useState<string | null>(prefill?.startAt ? dateKeyEAT(prefill.startAt) : null);
   const [startMin, setStartMin] = useState<number>(prefill?.startAt ? minutesOfDayEAT(prefill.startAt) : 10 * 60);
-  const [durationMin, setDurationMin] = useState(180);
-  const [customDuration, setCustomDuration] = useState(false);
-  const [location, setLocation] = useState<Location>("nairobi");
-  const [locationTouched, setLocationTouched] = useState(false);
+  const [durationMin, setDurationMin] = useState(prefill?.durationMin ?? 180);
+  const [customDuration, setCustomDuration] = useState(
+    !!prefill?.durationMin && !(DURATION_CHIPS_MIN as readonly number[]).includes(prefill.durationMin),
+  );
+  const [location, setLocation] = useState<Location>(prefill?.location ?? "nairobi");
+  const [locationTouched, setLocationTouched] = useState(!!prefill?.location);
   const [locationNote, setLocationNote] = useState("");
-  const [venue, setVenue] = useState<BookingVenue>("studio");
+  const [venue, setVenue] = useState<BookingVenue>(prefill?.venue ?? "studio");
   const [quoted, setQuoted] = useState<number | null>(prefill?.quotedPriceKes ?? null);
   const [expectedExpenses, setExpectedExpenses] = useState<number | null>(null);
   const [expectedExpensesNote, setExpectedExpensesNote] = useState("");
   const [moreDetails, setMoreDetails] = useState(false);
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState(prefill?.source ?? "");
   const [projectId, setProjectId] = useState("");
   const [newProjectTitle, setNewProjectTitle] = useState("");
   const [plannedSessions, setPlannedSessions] = useState("");
@@ -114,14 +119,19 @@ export function NewBookingSheet({
   const debouncedQ = useDebounced(q, 200);
   const results = useQuery(api.clients.search, open && step === 0 && !picked && !newClient && debouncedQ.trim().length >= 2 ? { q: debouncedQ } : "skip");
   const overlaps = useQuery(api.bookings.overlaps, startAt && step >= 2 ? { startAt, durationMin } : "skip");
-  const slot = useQuery(api.availability.checkSlot, startAt && step >= 2 ? { startAt, durationMin } : "skip");
+  const slot = useQuery(
+    api.availability.checkSlot,
+    startAt && step >= 2 ? { startAt, durationMin, leadId: prefill?.leadId as Id<"leads"> | undefined } : "skip",
+  );
   const projects = useQuery(api.clients.projects, picked && step >= 2 ? { clientId: picked._id } : "skip");
-  const monthBookings = useQuery(api.bookings.range, open && step === 2 ? { from: Date.now() - 86400000, to: Date.now() + 120 * 86400000 } : "skip");
+  // Whole days, not "now": arguments that change on every render re-subscribe until React gives up.
+  const today = startOfDayEAT(Date.now());
+  const monthBookings = useQuery(api.bookings.range, open && step === 2 ? { from: addDaysEAT(today, -1), to: addDaysEAT(today, 120) } : "skip");
   const marked = useMemo(() => new Set((monthBookings ?? []).map((b) => dateKeyEAT(b.startAt))), [monthBookings]);
 
   // A-3: tour block sets the default location
   useEffect(() => {
-    if (!locationTouched && slot?.tourLocation && ["nairobi", "kericho", "other"].includes(slot.tourLocation)) {
+    if (!locationTouched && slot?.tourLocation && (LOCATIONS as readonly string[]).includes(slot.tourLocation)) {
       setLocation(slot.tourLocation as Location);
     }
   }, [slot?.tourLocation, locationTouched]);
@@ -190,6 +200,7 @@ export function NewBookingSheet({
       const name = picked?.fullName ?? newClient!.fullName;
       await create({
         clientId: picked?._id,
+        leadId: prefill?.leadId as Id<"leads"> | undefined,
         client: picked
           ? undefined
           : {
@@ -416,7 +427,7 @@ export function NewBookingSheet({
           </div>
           <div className="flex flex-col gap-2">
             <span className="text-label font-medium">Style <span className="font-normal text-fg-3">(optional)</span></span>
-            <ChoiceChips label="Style" options={STYLE_CHIPS.map((s) => ({ value: s, label: s }))} value={style} onChange={(v) => setStyle(v === style ? "" : v)} />
+            <ChoiceChips label="Style" options={[...new Set<string>([...(prefill?.style ? [prefill.style] : []), ...STYLE_CHIPS])].map((s) => ({ value: s, label: s }))} value={style} onChange={(v) => setStyle(v === style ? "" : v)} />
           </div>
           <div className="flex flex-col gap-2">
             <span className="text-label font-medium">Colour</span>
@@ -533,7 +544,7 @@ export function NewBookingSheet({
                 setLocation(v);
                 setLocationTouched(true);
               }}
-              options={(["nairobi", "kericho", "other"] as const).map((l) => ({ value: l, label: LOCATION_LABEL[l] }))}
+              options={LOCATIONS.map((l) => ({ value: l, label: LOCATION_LABEL[l] }))}
             />
             {slot?.tourLocation && <p className="text-caption text-fg-2">Tour block: {slot.tourNote || LOCATION_LABEL[slot.tourLocation as Location]}</p>}
             {location === "other" && <Input aria-label="Where" placeholder="Town or venue" value={locationNote} onChange={(e) => setLocationNote(e.target.value)} />}

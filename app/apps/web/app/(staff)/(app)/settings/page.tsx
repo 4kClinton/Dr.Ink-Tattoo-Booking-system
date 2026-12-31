@@ -518,6 +518,7 @@ function AvailabilitySection() {
         {range.kind === "tour" && (
           <Select label="Location" value={range.location} onChange={(e) => setRange({ ...range, location: e.target.value })}>
             <option value="kericho">Kericho</option>
+            <option value="watamu">Watamu</option>
             <option value="nairobi">Nairobi</option>
             <option value="other">Other</option>
           </Select>

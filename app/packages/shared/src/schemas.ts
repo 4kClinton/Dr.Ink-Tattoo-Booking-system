@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOOKING_EXTRA_VALUES, COLOURS, EXPENSE_CATEGORY_VALUES, HEALTH_QUESTIONS, LOCATIONS, MAX_TATTOOS_PER_BOOKING, SIZES, SOURCES } from "./constants";
+import { BOOKING_EXTRA_VALUES, COLOURS, EXPENSE_CATEGORY_VALUES, HEALTH_QUESTIONS, LANDING_ART, LOCATIONS, MAX_STYLE_FACTS, MAX_TATTOOS_PER_BOOKING, SIZES, SOURCES } from "./constants";
 import { isValidMpesaCode } from "./mpesa";
 import { normalizePhone } from "./phone";
 
@@ -184,6 +184,75 @@ export const promoInputSchema = z.object({
   active: z.boolean().optional(),
 });
 export type PromoInput = z.input<typeof promoInputSchema>;
+
+/** A landing-page gallery category, e.g. "Mini tattoos". */
+export const galleryCategoryNameSchema = z.string().trim().min(2, "Give the category a name").max(40, "Keep the name under 40 characters");
+
+/** Public caption details for a gallery photo or video. All optional; blanks are hidden on the site. */
+export const galleryDetailsSchema = z.object({
+  title: optionalText(80),
+  placement: optionalText(40),
+  size: optionalText(40),
+  sessionTime: optionalText(40),
+});
+
+/** Heading of the landing page's Styles page. */
+export const stylesHeadingSchema = z.object({
+  eyebrow: z.string().trim().max(40),
+  title: z.string().trim().min(2, "Give the page a title").max(60, "Keep the title under 60 characters"),
+  lead: z.string().trim().max(300, "Keep the intro under 300 characters"),
+});
+
+export const recentHeadingSchema = stylesHeadingSchema.omit({ lead: true });
+
+/** One style on the Styles page. Facts with a blank side are dropped. */
+export const siteStyleSchema = z.object({
+  name: z.string().trim().min(2, "Give the style a name").max(60, "Keep the name under 60 characters"),
+  shortName: z.string().trim().max(24, "Keep the short name under 24 characters"),
+  body: z.string().trim().max(600, "Keep the description under 600 characters"),
+  facts: z
+    .array(z.object({ label: z.string().trim().max(30), value: z.string().trim().max(80) }))
+    .transform((all) => all.filter((f) => f.label && f.value))
+    .refine((all) => all.length <= MAX_STYLE_FACTS, `Up to ${MAX_STYLE_FACTS} details`),
+  art: z.enum(LANDING_ART.map((a) => a.value) as [string, ...string[]]),
+  visible: z.boolean(),
+});
+
+/** Heading and visibility of the landing page's Pricing page. */
+export const pricingHeadingSchema = stylesHeadingSchema.extend({
+  note: z.string().trim().max(300, "Keep the note under 300 characters"),
+  visible: z.boolean(),
+});
+
+export const priceTierSchema = z
+  .object({
+    name: z.string().trim().min(2, "Give the price a name").max(30, "Keep the name under 30 characters"),
+    badge: z.string().trim().max(30),
+    minKes: positiveKes,
+    maxKes: positiveKes.optional(),
+    priceNote: z.string().trim().max(30),
+    size: z.string().trim().min(1, "Add the tattoo size").max(40),
+    session: z.string().trim().max(40),
+    durationMin: z.number().int().min(15).max(12 * 60),
+    goodFor: z.string().trim().max(80),
+    hint: z.string().trim().max(120),
+    art: z.enum(LANDING_ART.map((a) => a.value) as [string, ...string[]]),
+    featured: z.boolean(),
+    visible: z.boolean(),
+  })
+  .refine((t) => !t.maxKes || t.maxKes >= t.minKes, { message: "The top price can't be below the starting price", path: ["maxKes"] });
+
+/** A booking request from the public site. Nothing here is trusted: lengths are capped and the slot is re-checked. */
+export const webBookingSchema = z.object({
+  fullName: z.string().trim().min(2, "Enter your name").max(80),
+  phone: phoneSchema,
+  instagram: handle,
+  idea: optionalText(1000),
+  notes: optionalText(800),
+  style: optionalText(60),
+  placement: z.string().trim().min(2, "Choose where the tattoo goes").max(60),
+  pieceTitle: optionalText(80),
+});
 
 export const healthAnswersSchema = z.object(
   Object.fromEntries(HEALTH_QUESTIONS.map((q) => [q.key, z.boolean()])) as Record<

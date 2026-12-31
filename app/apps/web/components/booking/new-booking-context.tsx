@@ -1,4 +1,5 @@
 "use client";
+import type { BookingVenue, Location, Size } from "@drink/shared";
 import { createContext, useCallback, useContext, useState } from "react";
 import { NewBookingSheet } from "./new-booking-sheet";
 
@@ -9,6 +10,16 @@ export interface NewBookingPrefill {
   description?: string;
   quotedPriceKes?: number;
   extras?: string[];
+  // Confirming a booking made on the website.
+  leadId?: string;
+  newClient?: { fullName: string; phone: string; instagram: string };
+  placement?: string;
+  size?: Size;
+  style?: string;
+  durationMin?: number;
+  location?: Location;
+  venue?: BookingVenue;
+  source?: string;
 }
 
 const Ctx = createContext<{ open: (prefill?: NewBookingPrefill) => void }>({ open: () => {} });

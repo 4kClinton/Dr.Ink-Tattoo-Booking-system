@@ -9,6 +9,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useNewBooking } from "@/components/booking/new-booking-context";
 import { ImageUploader, type Thumb } from "@/components/booking/image-uploader";
+import { ArchivedNotice } from "@/components/leads/archived-notice";
 import { ClientLinkField, type LinkedClient } from "@/components/leads/client-link-field";
 import { useCan } from "@/components/shell/viewer";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ export interface LeadRow {
   source: string | null;
   note: string | null;
   status: LeadStatus;
+  archivedAt: number | null;
   convertedClientId: string | null;
   clientId: string | null;
   client: { _id: string; fullName: string; phone: string } | null;
@@ -36,6 +38,7 @@ export interface LeadRow {
   followUpAt: number | null;
   extras: string[];
   images: { id: string; url: string }[];
+  web: object | null;
 }
 
 /** Edit a lead, move it along the pipeline, convert to a client, or delete. Remount via `key` to reset. */
@@ -180,7 +183,7 @@ export function LeadSheet({
               <Button block variant="primary" onClick={() => router.push(`/clients/${lead.convertedClientId}`)}>
                 <UserCheck className="size-4" /> Open client
               </Button>
-            ) : (
+            ) : lead?.web ? null : (
               <Button block variant="primary" loading={busy} onClick={doConvert}>
                 <UserCheck className="size-4" /> Convert
               </Button>
@@ -189,6 +192,9 @@ export function LeadSheet({
         }
       >
         <div className="flex flex-col gap-4">
+          {lead?.archivedAt != null && (
+            <ArchivedNotice leadId={lead._id} archivedAt={lead.archivedAt} onRestored={() => onOpenChange(false)} />
+          )}
           <Segmented
             label="Status"
             size="sm"

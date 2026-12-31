@@ -99,9 +99,9 @@ export const summary = query({
     const newClients = allClients.filter((c) => !c.archived && c._creationTime >= from && c._creationTime < to).length;
 
     // Leads value = what the open pipeline (new + contacted leads) is worth — sum of their quoted
-    // prices. A current snapshot, not period-scoped (converted/lost leads are excluded).
+    // prices. A current snapshot, not period-scoped (converted, lost and archived leads are excluded).
     const openLeads = (await ctx.db.query("leads").collect()).filter(
-      (l) => l.status === "new" || l.status === "contacted",
+      (l) => !l.archivedAt && (l.status === "new" || l.status === "contacted"),
     );
     const leadsValue = openLeads.reduce((s, l) => s + (l.price ?? 0), 0);
     const leadsCount = openLeads.length;
@@ -177,7 +177,7 @@ export const details = query({
       .map((c) => ({ _id: c._id, fullName: c.fullName, phone: c.phone, createdAt: c._creationTime }));
 
     const openLeads = (await ctx.db.query("leads").collect())
-      .filter((l) => l.status === "new" || l.status === "contacted")
+      .filter((l) => !l.archivedAt && (l.status === "new" || l.status === "contacted"))
       .sort((a, b) => (b.price ?? 0) - (a.price ?? 0))
       .map((l) => ({ _id: l._id, name: l.name ?? l.instagram ?? l.phone ?? "Unnamed lead", status: l.status, price: l.price ?? 0, createdAt: l._creationTime }));
 
@@ -271,7 +271,7 @@ export const lifetime = query({
     }
     const returningClients = touchesByClient.size;
     const returningLeadTouches = linkedLeads.length;
-    const returningOpen = linkedLeads.filter((l) => l.status === "new" || l.status === "contacted").length;
+    const returningOpen = linkedLeads.filter((l) => !l.archivedAt && (l.status === "new" || l.status === "contacted")).length;
     const returningFrequency = returningClients ? returningLeadTouches / returningClients : 0;
 
     return {

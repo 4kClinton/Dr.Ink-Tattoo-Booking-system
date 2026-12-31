@@ -7,6 +7,8 @@ import { ArrowLeft, AtSign, CalendarClock, Music2, Phone, Send, UserCheck } from
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { ArchivedNotice } from "@/components/leads/archived-notice";
+import { WebRequestCard } from "@/components/leads/web-request-card";
 import { LeadSheet, type LeadRow } from "@/components/leads/lead-sheet";
 import { Button } from "@/components/ui/button";
 import { SectionLabel } from "@/components/ui/card";
@@ -118,11 +120,15 @@ export default function LeadProfilePage() {
         )}
       </header>
 
+      {lead.archivedAt != null && <ArchivedNotice leadId={lead._id} archivedAt={lead.archivedAt} className="mb-6" />}
+
+      {lead.web && <WebRequestCard lead={lead} />}
+
       {lead.convertedClientId ? (
         <Button variant="primary" block className="mb-6" onClick={() => router.push(`/clients/${lead.convertedClientId}`)}>
           <UserCheck className="size-4" /> Open client
         </Button>
-      ) : (
+      ) : lead.web ? null : (
         <Button variant="primary" block className="mb-6" onClick={openEdit}>
           <UserCheck className="size-4" /> Convert to client
         </Button>

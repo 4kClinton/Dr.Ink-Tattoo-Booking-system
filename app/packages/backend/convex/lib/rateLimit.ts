@@ -2,7 +2,7 @@ import type { MutationCtx } from "../_generated/server";
 import { fail } from "./errors";
 
 /** Fixed-window limiter (TRD §6: public mutations, 10 req/min per token). */
-export async function rateLimit(ctx: MutationCtx, key: string, max = 10, windowMs = 60_000) {
+export async function rateLimit(ctx: MutationCtx, key: string, max = 10, windowMs = 60_000, message = "Too many attempts. Wait a minute and try again.") {
   const now = Date.now();
   const row = await ctx.db
     .query("rateLimits")
@@ -13,6 +13,6 @@ export async function rateLimit(ctx: MutationCtx, key: string, max = 10, windowM
     else await ctx.db.insert("rateLimits", { key, windowStart: now, count: 1 });
     return;
   }
-  if (row.count >= max) fail("RATE_LIMITED", "Too many attempts. Wait a minute and try again.");
+  if (row.count >= max) fail("RATE_LIMITED", message);
   await ctx.db.patch(row._id, { count: row.count + 1 });
 }

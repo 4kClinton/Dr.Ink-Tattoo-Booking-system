@@ -26,6 +26,7 @@ import type * as lib_errors from "../lib/errors.js";
 import type * as lib_messaging from "../lib/messaging.js";
 import type * as lib_passwordHash from "../lib/passwordHash.js";
 import type * as lib_payments from "../lib/payments.js";
+import type * as lib_pricing from "../lib/pricing.js";
 import type * as lib_rateLimit from "../lib/rateLimit.js";
 import type * as lib_seed from "../lib/seed.js";
 import type * as lib_settings from "../lib/settings.js";
@@ -42,6 +43,8 @@ import type * as smsAdmin from "../smsAdmin.js";
 import type * as staff from "../staff.js";
 import type * as tasks from "../tasks.js";
 import type * as tattoos from "../tattoos.js";
+import type * as webBookings from "../webBookings.js";
+import type * as website from "../website.js";
 
 import type {
   ApiFromModules,
@@ -68,6 +71,7 @@ declare const fullApi: ApiFromModules<{
   "lib/messaging": typeof lib_messaging;
   "lib/passwordHash": typeof lib_passwordHash;
   "lib/payments": typeof lib_payments;
+  "lib/pricing": typeof lib_pricing;
   "lib/rateLimit": typeof lib_rateLimit;
   "lib/seed": typeof lib_seed;
   "lib/settings": typeof lib_settings;
@@ -84,6 +88,8 @@ declare const fullApi: ApiFromModules<{
   staff: typeof staff;
   tasks: typeof tasks;
   tattoos: typeof tattoos;
+  webBookings: typeof webBookings;
+  website: typeof website;
 }>;
 
 /**

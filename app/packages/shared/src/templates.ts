@@ -17,6 +17,8 @@ export const TEMPLATE_KEYS = [
   "touchup_client",
   "low_rating_artist",
   "staff_invite",
+  "web_request_client",
+  "web_request_artist",
 ] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
@@ -138,12 +140,26 @@ export const TEMPLATES: Record<TemplateKey, TemplateMeta> = {
     variables: ["firstName", "artistName", "link"],
     body: "Hi {firstName}, {artistName} has added you to Dr.Ink Booking. Set up your account (link valid 7 days): {link}",
   },
+  web_request_client: {
+    label: "Website booking — client",
+    trigger: "Booking form sent on the website",
+    recipient: "client",
+    variables: ["firstName", "date", "time", "location", "whatsapp"],
+    body: "Hi {firstName}, Dr.Ink got your booking request for {date} {time}, {location}. We'll contact you to confirm. Questions? wa.me/{whatsapp}",
+  },
+  web_request_artist: {
+    label: "Website booking — artist",
+    trigger: "Booking form sent on the website",
+    recipient: "artist",
+    variables: ["clientName", "phone", "date", "time", "location", "tattooShort"],
+    body: "Website booking: {clientName} {phone}, {date} {time}, {location}. {tattooShort}. Contact them to confirm.",
+  },
 };
 
 export const ALL_VARIABLES = [
   "firstName", "clientName", "date", "time", "location", "deposit", "depositPaid",
   "balance", "link", "whatsapp", "tattooShort", "consent", "reason", "count", "sessions",
-  "rating", "comment", "artistName",
+  "rating", "comment", "artistName", "phone",
 ] as const;
 
 export const SAMPLE_VARS: Record<string, string> = {
@@ -165,6 +181,7 @@ export const SAMPLE_VARS: Record<string, string> = {
   rating: "3",
   comment: "Took longer than expected.",
   artistName: "Clint",
+  phone: "0712 345 678",
 };
 
 /** Replace {var} placeholders. Unknown variables are left visible so mistakes are caught in preview. */
